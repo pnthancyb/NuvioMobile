@@ -71,7 +71,24 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install cmake ninja ripgrep
+          # Reuse runner-provided tools; Intel Homebrew may compile huge dependencies.
+          cmake --version
+          ninja --version
+          pkg-config --version
+          if ! command -v rg >/dev/null; then
+            archive="ripgrep-16.0.0-x86_64-apple-darwin.tar.gz"
+            base="https://github.com/BurntSushi/ripgrep/releases/download/16.0.0"
+            cd "${RUNNER_TEMP}"
+            curl -fL --retry 3 "$base/$archive" -o "$archive"
+            curl -fL --retry 3 "$base/$archive.sha256" -o "$archive.sha256"
+            expected="$(awk '{print $1}' "$archive.sha256")"
+            printf '%s  %s\n' "$expected" "$archive" | shasum -a 256 -c -
+            tar -xzf "$archive"
+            echo "${RUNNER_TEMP}/${archive%.tar.gz}" >> "$GITHUB_PATH"
+          fi
+          python3 -m venv "${RUNNER_TEMP}/build-tools"
+          "${RUNNER_TEMP}/build-tools/bin/python" -m pip install "meson==1.10.0"
+          echo "${RUNNER_TEMP}/build-tools/bin" >> "$GITHUB_PATH"
           perl -MText::Template -e 1 || sudo cpan -T Text::Template
 
       - name: Resolve engine revision
@@ -132,7 +149,9 @@ jobs:
         if: steps.mpv-cache.outputs.cache-hit != 'true'
         run: |
           set -o pipefail
-          brew install meson ninja pkgconf
+          meson --version
+          ninja --version
+          pkg-config --version
           mkdir -p "${RUNNER_TEMP}/mpv-ios12"
           NuvioMobile/ios12/build-mpv-ios12.sh \
             "${RUNNER_TEMP}/mpv-ios12/work" \
